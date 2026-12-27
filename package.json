@@ -1,0 +1,62 @@
+{
+  "name": "nexo",
+  "version": "1.0.0",
+  "description": "Nexo: controla tus ordenadores desde cualquier dispositivo (SFTP, VNC, monitorización, Tailscale y Cloudflare Tunnel)",
+  "main": "desktop/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "desktop": "electron .",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux",
+    "mobile:sync": "npx cap sync"
+  },
+  "build": {
+    "appId": "app.nexo.remote",
+    "productName": "Nexo",
+    "files": [
+      "desktop/**/*",
+      "server/**/*",
+      "public/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@capacitor/core": "^9.2.1",
+    "@novnc/novnc": "^1.5.0",
+    "busboy": "^1.6.0",
+    "express": "^4.21.2",
+    "ssh2": "^1.16.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

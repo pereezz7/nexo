@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e3a8a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nexo">
+  <title>Nexo · Descargar e instalar</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .landing {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: calc(var(--safe-top) + 24px) 18px calc(var(--safe-bottom) + 28px);
+    }
+    .landing-inner {
+      width: min(680px, 100%);
+      text-align: center;
+    }
+    .logo {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.35);
+    }
+    .landing h1 {
+      margin: 18px 0 6px;
+      font-size: 38px;
+      font-weight: 780;
+      letter-spacing: -0.025em;
+    }
+    .subtitle {
+      margin: 0 auto 28px;
+      max-width: 440px;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.45;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .dl-card {
+      border-radius: 26px;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+    }
+    .dl-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.14);
+      display: grid;
+      place-items: center;
+    }
+    .dl-icon svg {
+      width: 26px;
+      height: 26px;
+    }
+    .dl-card h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 680;
+    }
+    .dl-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .dl-card .btn {
+      width: 100%;
+      margin-top: 6px;
+    }
+    .hint-box {
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.24);
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .hint-box b { color: var(--text); }
+    .hint-box ol {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 4px;
+    }
+    .hint-box code {
+      color: #e0f2fe;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+    }
+    .footer-link {
+      margin-top: 24px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .footer-link a {
+      color: #e0f2fe;
+      text-decoration: none;
+      border-bottom: 1px solid rgba(224, 242, 254, 0.4);
+      padding-bottom: 1px;
+    }
+  </style>
+</head>
+<body data-theme="blue">
+  <div class="bg"></div>
+  <main class="landing">
+    <div class="landing-inner">
+      <img class="logo" src="/icon-192.png" alt="Nexo">
+      <h1>Nexo</h1>
+      <p class="subtitle">Controla tus ordenadores desde cualquier dispositivo.</p>
+
+      <div class="cards">
+        <section class="dl-card glass">
+          <div class="dl-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="12" rx="2"/>
+              <path d="M8 20h8M12 16v4"/>
+            </svg>
+          </div>
+          <h2>Windows (PC)</h2>
+          <p>Instalador para Windows 10/11.</p>
+          <button class="btn primary" id="btn-win" type="button">Descargar para Windows (.exe)</button>
+          <div id="win-hint" class="hint-box hidden"></div>
+        </section>
+
+        <section class="dl-card glass">
+          <div class="dl-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="7" y="2" width="10" height="20" rx="2.5"/>
+              <path d="M11 18h2"/>
+            </svg>
+          </div>
+          <h2>Móvil (Android / iPhone)</h2>
+          <p>Instálala en tu pantalla de inicio como cualquier app.</p>
+          <button class="btn primary" id="btn-mobile" type="button">Instalar en móvil</button>
+          <div id="mobile-hint" class="hint-box hidden"></div>
+        </section>
+      </div>
+
+      <div class="footer-link">
+        <a href="/index.html">Abrir Nexo en el navegador</a>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Pega aquí el enlace directo de GitHub Releases para "Nexo Setup 1.0.0.exe".
+    // Ejemplo: 'https://github.com/TU_USUARIO/TU_REPO/releases/latest/download/Nexo-Setup-1.0.0.exe'
+    const WINDOWS_DOWNLOAD_URL = 'https://github.com/pereezz7/nexo/releases/latest/download/Nexo-Setup-1.0.0.exe';
+
+    const btnWin = document.getElementById('btn-win');
+    const winHint = document.getElementById('win-hint');
+    const btnMobile = document.getElementById('btn-mobile');
+    const mobileHint = document.getElementById('mobile-hint');
+
+    let deferredPrompt = null;
+
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    btnWin.addEventListener('click', () => {
+      if (WINDOWS_DOWNLOAD_URL) {
+        const a = document.createElement('a');
+        a.href = WINDOWS_DOWNLOAD_URL;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+      winHint.innerHTML = 'Aún falta el enlace de descarga. Sube <code>Nexo Setup 1.0.0.exe</code> a GitHub Releases y pega su URL en <code>WINDOWS_DOWNLOAD_URL</code> dentro de <code>public/instalar.html</code>.';
+      winHint.classList.remove('hidden');
+    });
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredPrompt = null;
+      mobileHint.innerHTML = '<b>¡Listo!</b> Nexo se ha instalado en tu pantalla de inicio.';
+      mobileHint.classList.remove('hidden');
+    });
+
+    btnMobile.addEventListener('click', async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        if (choice.outcome === 'accepted') {
+          mobileHint.innerHTML = '<b>Instalando Nexo…</b> en unos segundos aparecerá en tu pantalla de inicio.';
+          mobileHint.classList.remove('hidden');
+        }
+        return;
+      }
+
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isIOS) {
+        mobileHint.innerHTML = '<b>En iPhone / iPad (Safari):</b><ol><li>Pulsa <b>Compartir</b>.</li><li>Elige <b>Añadir a pantalla de inicio</b>.</li></ol>';
+      } else {
+        mobileHint.innerHTML = '<b>En Android (Chrome):</b><ol><li>Pulsa el menú <b>⋮</b>.</li><li>Elige <b>Instalar aplicación</b>.</li></ol>';
+      }
+      mobileHint.classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>

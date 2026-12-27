@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nexo">
+  <title>Nexo · Pantalla</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b1020;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+    .vnc-stage {
+      position: fixed;
+      inset: 0;
+      background: #0b1020;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #screen {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    #screen > div {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    #trackpad {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      touch-action: none;
+      cursor: none;
+    }
+    #cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      background: rgba(125, 211, 252, 0.55);
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.4);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 16;
+    }
+    #cursor.down {
+      background: rgba(52, 211, 153, 0.85);
+      transform: translate(-50%, -50%) scale(0.85);
+    }
+    .vnc-bar {
+      position: fixed;
+      top: calc(var(--safe-top) + 10px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      max-width: calc(100vw - 20px);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: rgba(18, 22, 36, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(26px) saturate(170%);
+      -webkit-backdrop-filter: blur(26px) saturate(170%);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.25s;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .vnc-bar::-webkit-scrollbar { display: none; }
+    .vnc-bar.collapsed {
+      transform: translate(-50%, -140%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .vnc-bar .vbtn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 0;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      padding: 0;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .vnc-bar .vbtn svg { width: 18px; height: 18px; }
+    .vnc-bar .vbtn:active { transform: scale(0.92); }
+    .vnc-bar .vbtn.active {
+      background: rgba(125, 211, 252, 0.32);
+      color: #e0f2fe;
+      box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.7);
+    }
+    .vnc-meta {
+      padding: 0 6px;
+      min-width: 0;
+      max-width: 160px;
+      flex: 0 1 auto;
+    }
+    .vnc-meta .t {
+      font-size: 13px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .vnc-meta .s {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .vnc-meta .s.ok { color: var(--ok); }
+    .vnc-meta .s.err { color: var(--bad); }
+    .vnc-pill {
+      position: fixed;
+      top: calc(var(--safe-top) + 10px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 29;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(18, 22, 36, 0.68);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      color: #fff;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+    .vnc-pill .dot-s {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .vnc-pill .dot-s.ok { background: var(--ok); }
+    .vnc-pill .dot-s.err { background: var(--bad); }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(11, 16, 32, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    #overlay .card {
+      width: min(390px, 100%);
+      text-align: center;
+      padding: 26px 22px;
+      margin: 0;
+    }
+    #overlay h3 { margin: 12px 0 6px; font-size: 19px; }
+    #overlay p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    #kbd {
+      position: fixed;
+      top: -100px;
+      left: -100px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .shortcut-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .shortcut-grid.four {
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .shortcut-grid .btn {
+      padding: 12px 8px;
+      font-size: 13px;
+    }
+    .mode-badge {
+      position: fixed;
+      bottom: calc(var(--safe-bottom) + 16px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(18, 22, 36, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--muted);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="vnc-stage">
+    <div id="screen"></div>
+  </div>
+  <div id="trackpad" class="hidden"></div>
+  <div id="cursor" class="hidden"></div>
+  <input id="kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" aria-label="Teclado remoto">
+
+  <button id="bar-pill" class="vnc-pill hidden" type="button" title="Mostrar barra">
+    <span class="dot-s" id="pill-dot"></span>
+    <span id="pill-name">Nexo</span>
+  </button>
+
+  <div class="vnc-bar" id="bar">
+    <button class="vbtn" id="btn-back" title="Volver al panel"></button>
+    <div class="vnc-meta">
+      <div class="t" id="v-title">Nexo</div>
+      <div class="s" id="v-status">Conectando…</div>
+    </div>
+    <button class="vbtn" id="btn-trackpad" title="Modo trackpad / táctil"></button>
+    <button class="vbtn" id="btn-kbd" title="Teclado"></button>
+    <button class="vbtn" id="btn-cmd" title="Atajos (⌘)"></button>
+    <button class="vbtn" id="btn-clip" title="Portapapeles"></button>
+    <button class="vbtn active" id="btn-scale" title="Ajustar pantalla / 1:1"></button>
+    <button class="vbtn" id="btn-fs" title="Pantalla completa"></button>
+    <button class="vbtn" id="btn-reconnect" title="Reconectar"></button>
+    <button class="vbtn" id="btn-hide" title="Ocultar barra"></button>
+  </div>
+
+  <div id="mode-badge" class="mode-badge hidden">Trackpad · arrastra para mover · 2 dedos scroll/clic derecho</div>
+
+  <div id="overlay">
+    <div class="card glass">
+      <div id="ov-spin" class="spinner" style="width:30px;height:30px"></div>
+      <h3 id="ov-title">Conectando…</h3>
+      <p id="ov-msg">Abriendo sesión remota</p>
+      <div class="row" id="ov-actions" style="justify-content:center">
+        <a class="btn grow" href="/">Volver</a>
+        <button class="btn primary grow hidden" id="ov-retry" type="button">Reintentar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="/vnc.js"></script>
+</body>
+</html>

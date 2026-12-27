@@ -1,0 +1,11 @@
+{
+  "appId": "app.nexo.remote",
+  "appName": "Nexo",
+  "webDir": "public",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "cleartext": true
+  }
+}
