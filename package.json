@@ -1,6 +1,6 @@
 {
   "name": "nexo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Nexo: controla tus ordenadores desde cualquier dispositivo (SFTP, VNC, monitorización, Tailscale y Cloudflare Tunnel)",
   "main": "desktop/main.js",
   "type": "commonjs",
