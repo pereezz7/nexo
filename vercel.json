@@ -1,9 +1,6 @@
 {
   "outputDirectory": "public",
   "cleanUrls": true,
-  "redirects": [
-    { "source": "/", "destination": "/instalar", "permanent": false }
-  ],
   "headers": [
     {
       "source": "/sw.js",
