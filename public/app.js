@@ -259,6 +259,15 @@ function showLogin(msg = '') {
 }
 
 async function boot() {
+  const qp = new URLSearchParams(location.search);
+  const qLocal = normUrl(qp.get('local'));
+  const qRemote = normUrl(qp.get('remote'));
+  if (qLocal || qRemote) {
+    if (qLocal) setCfg('nexo.localServer', qLocal);
+    if (qRemote) setCfg('nexo.remoteServer', qRemote);
+    history.replaceState(null, '', location.pathname + location.hash);
+    toast('Servidor configurado. Introduce tu código de acceso.');
+  }
   const { base, session } = await resolveBaseUrl();
   if ((isNative() || isStaticHost || isVercelHost()) && !base) {
     return showLogin('Conecta esta app con tu Nexo.exe usando tu dirección local o tu túnel de Cloudflare / Tailscale.');
@@ -374,12 +383,16 @@ function renderSections() {
     el.innerHTML = `<div class="empty"><div class="orb">${LOGO}</div><h3>Añade tu primer ordenador</h3>
       <p>Guárdalo una vez con su dirección local y su dirección de Tailscale.<br>En casa se conecta por Wi‑Fi; fuera, por tu tailnet.</p>
       <div class="row wrap" style="justify-content:center;margin-top:18px">
-        <button class="btn primary" data-a="new">Nueva conexión</button>
+        <button class="btn primary" data-a="self">Añadir este ordenador</button>
         <button class="btn" data-a="nearby">Buscar cercanos</button>
-        <button class="btn" data-a="ts">Importar de Tailscale</button>
+        <button class="btn" data-a="setup">Preparar equipo nuevo</button>
+        <button class="btn" data-a="new">Manual</button>
+        <button class="btn" data-a="ts">Tailscale</button>
       </div></div>`;
+    $('[data-a=self]', el).onclick = addSelf;
     $('[data-a=new]', el).onclick = () => openEditor();
     $('[data-a=nearby]', el).onclick = openDiscover;
+    $('[data-a=setup]', el).onclick = () => openSetupWizard('windows');
     $('[data-a=ts]', el).onclick = openTailscale;
   } else {
     el.innerHTML = groups().map(({ folder: f, items }) => `
@@ -431,11 +444,23 @@ function tileMenu(id) {
   actionSheet(c.name, items);
 }
 
+async function addSelf() {
+  try {
+    const info = await api('GET', '/self');
+    const icon = info.platform === 'win32' ? 'windows' : info.platform === 'darwin' ? 'imac' : 'linux';
+    openEditor(null, { name: info.hostname || 'Este ordenador', username: info.username || '', localAddress: info.localAddress || '127.0.0.1', icon });
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 function addMenu() {
   actionSheet('Añadir', [
-    { icon: UI.plus, label: 'Nueva conexión', onClick: () => openEditor() },
+    { icon: UI.monitor, label: 'Añadir este ordenador', hint: '1 clic', onClick: addSelf },
     { icon: UI.search, label: 'Buscar cercanos', hint: 'Red local', onClick: openDiscover },
+    { icon: UI.sliders, label: 'Preparar un ordenador nuevo', hint: 'Script / guía', onClick: () => openSetupWizard('windows') },
     { icon: UI.tailscale, label: 'Importar de Tailscale', onClick: openTailscale },
+    { icon: UI.plus, label: 'Nueva conexión manual', onClick: () => openEditor() },
     { icon: UI.folderPlus, label: 'Nueva carpeta', onClick: newFolder },
   ]);
 }
@@ -618,21 +643,95 @@ function showFingerprint(id, fp, via, host) {
 // ================= Buscar cercanos =================
 function openDiscover() {
   const sh = sheet(`<div class="head"><h3>Buscar cercanos</h3><button class="icon-btn" data-close>${UI.close}</button></div>
-    <div id="disc"><div class="center"><span class="spinner"></span>Explorando la red local (SSH 22 · VNC 5900)…</div></div>`);
+    <div id="disc"><div class="center"><span class="spinner"></span>Explorando la red local…</div></div>`);
   api('GET', '/discover').then((list) => {
     const el = $('#disc', sh);
-    if (!list.length) { el.innerHTML = '<div class="center">No se encontraron equipos con SSH o VNC activos.</div>'; return; }
+    if (!list.length) {
+      el.innerHTML = `<div class="center" style="text-align:center">No se encontraron equipos visibles en el Wi-Fi.<br><button class="btn small primary" id="prep-any" style="margin-top:12px">Preparar un equipo nuevo</button></div>`;
+      $('#prep-any', el).onclick = () => { sh.close(); openSetupWizard('windows'); };
+      return;
+    }
     el.innerHTML = `<div class="list">${list.map((d, i) => {
       const saved = S.connections.some((c) => c.localAddress === d.host || (d.name && c.localAddress === d.name));
-      return `<div class="list-item"><div class="meta"><b>${esc(d.name || d.host)}${d.self ? ' <span class="chip">este servidor</span>' : ''}</b><span>${esc(d.host)} · ${[d.ssh && 'SSH', d.vnc && 'VNC'].filter(Boolean).join(' · ')}</span></div>
-        ${saved ? '<span class="chip ok">Guardado</span>' : `<button class="btn small" data-i="${i}">Añadir</button>`}</div>`;
+      const tags = [d.ssh && 'SSH', d.vnc && 'VNC', !d.ready && d.smb && 'Red Windows/SMB', !d.ready && d.rdp && 'RDP'].filter(Boolean).join(' · ');
+      let action = '';
+      if (saved) action = '<span class="chip ok">Guardado</span>';
+      else if (d.ready) action = `<button class="btn small primary" data-add="${i}">Añadir</button>`;
+      else action = `<button class="btn small" data-prep="${i}">Preparar</button>`;
+      return `<div class="list-item"><div class="meta"><b>${esc(d.name || d.host)}${d.self ? ' <span class="chip">este PC</span>' : ''} ${d.ready ? '<span class="chip ok">Listo</span>' : '<span class="chip" style="background:rgba(251,191,36,.22);color:#fde68a">Falta activar SSH</span>'}</b><span>${esc(d.host)} · ${esc(tags)}</span></div>${action}</div>`;
     }).join('')}</div>`;
-    $$('[data-i]', el).forEach((b) => (b.onclick = () => {
-      const d = list[+b.dataset.i];
+    $$('[data-add]', el).forEach((b) => (b.onclick = () => {
+      const d = list[+b.dataset.add];
       sh.close();
-      openEditor(null, { name: d.name || d.host, localAddress: d.name && !/\s/.test(d.name) ? d.name : d.host, icon: /mac|imac/i.test(d.name) ? 'imac' : 'desktop' });
+      openEditor(null, { name: d.name || d.host, localAddress: d.name && !/\s/.test(d.name) ? d.name : d.host, icon: d.osHint === 'windows' ? 'windows' : /mac|imac/i.test(d.name) ? 'imac' : 'desktop' });
+    }));
+    $$('[data-prep]', el).forEach((b) => (b.onclick = () => {
+      const d = list[+b.dataset.prep];
+      sh.close();
+      openSetupWizard(d.osHint || 'windows', d.name || d.host);
     }));
   }).catch((e) => { $('#disc', sh).innerHTML = `<div class="center">${esc(e.message)}</div>`; });
+}
+
+// ================= Asistente de preparación =================
+function openSetupWizard(defaultOs = 'windows', hostLabel = '') {
+  const WIN_CMD = "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service -Name sshd -StartupType Automatic; Start-Service sshd; New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -ErrorAction SilentlyContinue; Write-Host \"Usuario: $env:USERNAME\"; (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -notlike '100.*' } | Select-Object -First 1).IPAddress";
+  const MAC_CMD = 'echo "Usuario: $(whoami)" && ipconfig getifaddr en0';
+  const LINUX_CMD = 'sudo apt update && sudo apt install -y openssh-server && sudo systemctl enable --now ssh && echo "Usuario: $(whoami)" && hostname -I';
+
+  let osTab = ['windows', 'mac', 'linux'].includes(defaultOs) ? defaultOs : 'windows';
+  const sh = sheet(`
+    <div class="head"><h3>Preparar ${hostLabel ? esc(hostLabel) : 'un ordenador'}</h3><button class="icon-btn" data-close>${UI.close}</button></div>
+    <div class="seg" style="margin-bottom:14px">
+      <button data-os="windows">Windows</button>
+      <button data-os="mac">Mac</button>
+      <button data-os="linux">Linux</button>
+    </div>
+    <div id="wiz-body"></div>`);
+
+  const render = () => {
+    $$('[data-os]', sh).forEach((b) => b.classList.toggle('sel', b.dataset.os === osTab));
+    const body = $('#wiz-body', sh);
+    if (osTab === 'windows') {
+      const batUrl = withToken(apiBase() + '/api/setup/windows.bat');
+      body.innerHTML = `
+        <p style="color:var(--muted);font-size:14px;margin:0 4px 12px">Ejecuta el script automático en el portátil/PC Windows. Activa SSH, abre el Firewall y te muestra su usuario e IP.</p>
+        <a class="btn primary" style="width:100%;margin-bottom:10px" href="${batUrl}" download="preparar-nexo.bat">${UI.download} Descargar script automático (preparar-nexo.bat)</a>
+        <div class="card" style="background:rgba(0,0,0,.25);padding:12px;margin:8px 0">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">O pega este comando en PowerShell (como administrador):</div>
+          <div class="mono" style="margin-bottom:8px;max-height:92px;overflow:auto">${esc(WIN_CMD)}</div>
+          <button class="btn small" id="wiz-copy" style="width:100%">${UI.copy} Copiar comando PowerShell</button>
+        </div>
+        <button class="btn" id="wiz-next" style="width:100%;margin-top:8px">Ya lo ejecuté, buscar de nuevo</button>`;
+      $('#wiz-copy', body).onclick = () => copyText(WIN_CMD);
+    } else if (osTab === 'mac') {
+      body.innerHTML = `
+        <ol style="color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 12px;padding-left:20px">
+          <li>Abre <b>Ajustes del Sistema → General → Compartir</b>.</li>
+          <li>Activa <b>Sesión remota</b> (SSH) y, si quieres ver su pantalla, <b>Compartir pantalla</b>.</li>
+        </ol>
+        <div class="card" style="background:rgba(0,0,0,.25);padding:12px;margin:8px 0">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Para ver usuario e IP en Terminal:</div>
+          <div class="mono" style="margin-bottom:8px">${esc(MAC_CMD)}</div>
+          <button class="btn small" id="wiz-copy" style="width:100%">${UI.copy} Copiar comando</button>
+        </div>
+        <button class="btn primary" id="wiz-next" style="width:100%;margin-top:8px">Ya está activo, buscar de nuevo</button>`;
+      $('#wiz-copy', body).onclick = () => copyText(MAC_CMD);
+    } else {
+      body.innerHTML = `
+        <p style="color:var(--muted);font-size:14px;margin:0 4px 12px">Ejecuta este comando en la terminal del equipo Linux para activar SSH y ver su usuario e IP:</p>
+        <div class="card" style="background:rgba(0,0,0,.25);padding:12px;margin:8px 0">
+          <div class="mono" style="margin-bottom:8px">${esc(LINUX_CMD)}</div>
+          <button class="btn small" id="wiz-copy" style="width:100%">${UI.copy} Copiar comando</button>
+        </div>
+        <button class="btn primary" id="wiz-next" style="width:100%;margin-top:8px">Ya está activo, buscar de nuevo</button>`;
+      $('#wiz-copy', body).onclick = () => copyText(LINUX_CMD);
+    }
+    $('#wiz-next', body).onclick = () => { sh.close(); openDiscover(); };
+  };
+
+  $$('[data-os]', sh).forEach((b) => (b.onclick = () => { osTab = b.dataset.os; render(); }));
+  render();
 }
 
 // ================= Tailscale =================
@@ -727,7 +826,13 @@ function openSettings() {
     try {
       const r = await api('GET', '/remote');
       const t = r.tunnel || {};
+      const pairParams = new URLSearchParams();
+      if (r.localUrls?.[0]) pairParams.set('local', r.localUrls[0]);
+      const remUrl = t.url || r.tailscale?.url || '';
+      if (remUrl) pairParams.set('remote', remUrl);
+      const pairUrl = `https://nexo-nine-flax.vercel.app/app${pairParams.toString() ? '?' + pairParams.toString() : ''}`;
       box.innerHTML = `
+        <button class="btn primary small" id="copy-pair" style="width:100%;margin-bottom:8px">${UI.link} Copiar enlace rápido para el móvil</button>
         <div class="list" style="gap:6px">
           <div class="list-item"><div class="meta"><b>Código de acceso</b><span class="mono" style="color:#fff;font-size:15px;letter-spacing:.12em">${esc(r.accessCode)}</span></div><button class="btn small" data-cp="${esc(r.accessCode)}">Copiar</button></div>
           ${r.localUrls?.map((u) => `<div class="list-item"><div class="meta"><b>Red local (Wi-Fi)</b><span class="mono">${esc(u)}</span></div><button class="btn small" data-cp="${esc(u)}">Copiar</button></div>`).join('') || ''}
@@ -736,6 +841,7 @@ function openSettings() {
             <div class="row">${t.url ? `<button class="btn small" data-cp="${esc(t.url)}">Copiar</button>` : ''}${t.installed ? `<button class="btn small ${t.running ? 'danger' : 'primary'}" id="cf-toggle">${t.running ? 'Detener' : 'Iniciar'}</button>` : ''}</div>
           </div>
         </div>`;
+      $('#copy-pair', box).onclick = () => copyText(pairUrl);
       $$('[data-cp]', box).forEach((b) => (b.onclick = () => copyText(b.dataset.cp)));
       $('#cf-toggle', box)?.addEventListener('click', async (ev) => {
         const btn = ev.currentTarget;

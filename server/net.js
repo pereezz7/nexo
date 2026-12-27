@@ -96,8 +96,25 @@ async function discover() {
   async function worker() {
     while (idx < hosts.length) {
       const host = hosts[idx++];
-      const [ssh, vnc] = await Promise.all([probe(host, 22, 700), probe(host, 5900, 700)]);
-      if (ssh >= 0 || vnc >= 0) found.push({ host, ssh: ssh >= 0, vnc: vnc >= 0, self: own.has(host) });
+      const [ssh, vnc, smb, rdp] = await Promise.all([
+        probe(host, 22, 700),
+        probe(host, 5900, 700),
+        probe(host, 445, 700),
+        probe(host, 3389, 700),
+      ]);
+      const ready = ssh >= 0 || vnc >= 0;
+      if (ready || smb >= 0 || rdp >= 0) {
+        found.push({
+          host,
+          ssh: ssh >= 0,
+          vnc: vnc >= 0,
+          smb: smb >= 0,
+          rdp: rdp >= 0,
+          ready,
+          osHint: (rdp >= 0 || (smb >= 0 && ssh < 0)) ? 'windows' : '',
+          self: own.has(host),
+        });
+      }
     }
   }
   await Promise.all(Array.from({ length: 96 }, worker));
@@ -107,7 +124,7 @@ async function discover() {
       f.name = (names[0] || '').replace(/\.(local|lan|home|localdomain)\.?$/i, '');
     } catch { f.name = ''; }
   }));
-  found.sort((a, b) => ipToInt(a.host) - ipToInt(b.host));
+  found.sort((a, b) => (a.ready === b.ready ? ipToInt(a.host) - ipToInt(b.host) : a.ready ? -1 : 1));
   return found;
 }
 

@@ -139,6 +139,60 @@ router.get('/tailscale/devices', a(async (req, res) => {
 // ---------- Buscar cercanos ----------
 router.get('/discover', a(async (req, res) => res.json(await discover())));
 
+// ---------- Este equipo y asistente de preparación ----------
+router.get('/self', (req, res) => {
+  const ips = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list || []) {
+      if (ni.family === 'IPv4' && !ni.internal && !ni.address.startsWith('100.') && !ni.address.startsWith('169.254.')) {
+        ips.push(ni.address);
+      }
+    }
+  }
+  const localAddress = ips.find((x) => x.startsWith('192.168.')) || ips.find((x) => x.startsWith('10.')) || ips[0] || '127.0.0.1';
+  let username = '';
+  try { username = os.userInfo().username; } catch { /* ignore */ }
+  res.json({ hostname: os.hostname(), username, platform: process.platform, localAddress });
+});
+
+router.get('/setup/windows.bat', (req, res) => {
+  const bat = [
+    '@echo off',
+    'title Preparar equipo para Nexo',
+    'net session >nul 2>&1',
+    'if %errorLevel% neq 0 (',
+    '  powershell -NoProfile -Command "Start-Process -FilePath \'%~f0\' -Verb RunAs"',
+    '  exit /b',
+    ')',
+    'echo.',
+    'echo  ==============================================',
+    'echo   Preparando este equipo Windows para Nexo...',
+    'echo  ==============================================',
+    'echo.',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "' +
+      "$cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'; " +
+      "if ($cap.State -ne 'Installed') { Write-Host 'Instalando OpenSSH Server...'; Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }; " +
+      "Write-Host 'Iniciando servicio sshd...'; " +
+      "Set-Service -Name sshd -StartupType Automatic; " +
+      "Start-Service sshd; " +
+      "if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null }; " +
+      "Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Out-Null; " +
+      "$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -notlike '100.*' } | Select-Object -First 1 -ExpandProperty IPAddress); " +
+      "Write-Host ''; " +
+      "Write-Host 'Listo! Datos para anadir este equipo en Nexo:' -ForegroundColor Green; " +
+      "Write-Host ('  Nombre:   ' + $env:COMPUTERNAME); " +
+      "Write-Host ('  Usuario:  ' + $env:USERNAME); " +
+      "Write-Host ('  IP local: ' + $ip); " +
+      "Write-Host ''; " +
+      '"',
+    'pause',
+    '',
+  ].join('\r\n');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="preparar-nexo.bat"');
+  res.send(bat);
+});
+
 // ---------- Acceso remoto ----------
 router.get('/remote', a(async (req, res) => {
   const port = req.app.get('nexoPort') || (+process.env.PORT || 8686);
