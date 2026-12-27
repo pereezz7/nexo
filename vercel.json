@@ -1,8 +1,8 @@
 {
   "outputDirectory": "public",
   "cleanUrls": true,
-  "rewrites": [
-    { "source": "/", "destination": "/instalar.html" }
+  "redirects": [
+    { "source": "/", "destination": "/instalar", "permanent": false }
   ],
   "headers": [
     {
