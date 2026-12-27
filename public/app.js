@@ -311,7 +311,11 @@ function viewDashboard() {
   $('#btn-settings').onclick = openSettings;
   renderSections();
   every(20000, refreshStatus);
-  every(10000, refreshMetrics);
+  let firstMetrics = true;
+  every(5000, () => {
+    refreshMetrics(firstMetrics);
+    firstMetrics = false;
+  });
 }
 
 async function refreshStatus() {
@@ -320,9 +324,9 @@ async function refreshStatus() {
     renderSections();
   } catch { /* silencio */ }
 }
-async function refreshMetrics() {
+async function refreshMetrics(fresh = false) {
   try {
-    S.metrics = await api('GET', '/metrics');
+    S.metrics = await api('GET', fresh ? '/metrics?fresh=1' : '/metrics');
     renderSections();
   } catch { /* silencio */ }
 }
@@ -350,7 +354,18 @@ function spark(history, key = 'cpu') {
 function routeChip(st) {
   if (!st?.route) return '';
   const r = st[st.route];
+  if (r?.local) return `<span class="chip lan">Local</span>`;
   return `<span class="chip ${st.route === 'tailscale' ? 'ts' : 'lan'}">${st.route === 'tailscale' ? 'Tailscale' : 'LAN'}${r?.ms != null ? ` · ${r.ms} ms` : ''}</span>`;
+}
+
+function mbox(label, value, sub, extraCls = '') {
+  const v = pct(value);
+  const cls = v >= 85 ? 'hot' : v >= 70 ? 'warn' : extraCls;
+  return `<div class="mbox">
+    <div class="mtop"><span class="mlbl">${label}</span><span class="mval">${v == null ? '—' : v + '%'}</span></div>
+    <div class="track"><div class="fill ${cls}" style="width:${v ?? 0}%"></div></div>
+    <div class="msub">${esc(sub || ' ')}</div>
+  </div>`;
 }
 
 function tileHtml(c) {
@@ -358,22 +373,47 @@ function tileHtml(c) {
   const m = S.metrics[c.id];
   const lat = m?.latest;
   const dot = st ? (st.online ? 'on' : 'off') : '';
-  const svc = st?.route ? ['ssh', 'vnc'].filter((k) => st[st.route][k]).map((k) => `<span class="chip ok">${k.toUpperCase()}</span>`).join('') : '';
+  const svc = st?.route ? ['ssh', 'vnc'].filter((k) => st[st.route]?.[k]).map((k) => `<span class="chip ok">${k.toUpperCase()}</span>`).join('') : '';
   const addr = c.localAddress || c.tailscaleAddress || 'Sin dirección';
-  let mini = '';
-  if (c.monitor !== false && lat) {
-    if (lat.cpu != null) {
-      mini = `<div class="mini">${bar('CPU', lat.cpu)}${bar('RAM', lat.memPct)}${bar('Disco', lat.diskPct)}${lat.gpu ? bar('GPU', lat.gpu.util) : ''}${spark(m.history)}</div>`;
-    }
-    if (lat.error && (!lat.t || lat.errorAt > lat.t)) mini += `<div class="err" title="${esc(lat.error)}">⚠︎ ${esc(lat.error)}</div>`;
+  const hasMetrics = lat && lat.cpu != null;
+  const hasGpu = !!(lat && lat.gpu);
+
+  let monitorBlock = '';
+  if (c.monitor !== false) {
+    const cpuSub = hasMetrics ? (lat.cores ? `${lat.cores} núcleos` : (lat.os || 'CPU')) : 'Midiendo…';
+    const ramSub = hasMetrics && lat.memTotal ? `${fmtBytes(lat.memUsed)} / ${fmtBytes(lat.memTotal)}` : '—';
+    const diskSub = hasMetrics && lat.diskTotal ? `${fmtBytes(lat.diskUsed)} / ${fmtBytes(lat.diskTotal)}` : '—';
+    const gpuSub = hasGpu && lat.gpu.memTotal ? `${fmtBytes(lat.gpu.memUsed)} / ${fmtBytes(lat.gpu.memTotal)}` : '';
+    const sp = hasMetrics ? spark(m.history) : '';
+    monitorBlock = `
+      <div class="tile-monitors ${hasGpu ? 'has-gpu' : ''}">
+        ${mbox('CPU', hasMetrics ? lat.cpu : null, cpuSub)}
+        ${mbox('RAM', hasMetrics ? lat.memPct : null, ramSub)}
+        ${mbox('Disco', hasMetrics ? lat.diskPct : null, diskSub)}
+        ${hasGpu ? mbox('GPU', lat.gpu.util, gpuSub, 'gpu') : ''}
+      </div>
+      ${sp ? `<div class="tile-spark">${sp}</div>` : ''}
+      ${lat?.error && (!lat.t || lat.errorAt > lat.t) ? `<div class="err" title="${esc(lat.error)}">⚠︎ ${esc(lat.error)}</div>` : ''}`;
   }
-  return `<button class="tile glass" data-id="${c.id}">
+
+  return `<div class="tile glass" data-id="${c.id}" role="button" tabindex="0">
     <span class="dot ${dot}" title="${st ? (st.online ? 'En línea' : 'Sin respuesta') : 'Comprobando…'}"></span>
-    <div class="ico">${DEVICE_ICONS[c.icon] || DEVICE_ICONS.desktop}</div>
-    <div><div class="name">${esc(c.name)}</div><div class="addr">${esc(c.username ? c.username + '@' : '')}${esc(addr)}</div></div>
-    <div class="chips">${routeChip(st)}${svc}</div>
-    ${mini}
-  </button>`;
+    <div class="tile-head">
+      <div class="ico">${DEVICE_ICONS[c.icon] || DEVICE_ICONS.desktop}</div>
+      <div class="meta">
+        <div class="name">${esc(c.name)}</div>
+        <div class="addr">${esc(c.username ? c.username + '@' : '')}${esc(addr)}</div>
+      </div>
+    </div>
+    <div class="chips">${routeChip(st)}${svc}${hasMetrics && lat.uptime ? `<span class="chip">${fmtUptime(lat.uptime)}</span>` : ''}</div>
+    ${monitorBlock}
+    <div class="tile-actions">
+      <button type="button" data-act="screen">${UI.screen}<span>Pantalla</span></button>
+      <button type="button" data-act="files">${UI.folder}<span>Archivos</span></button>
+      <button type="button" data-act="activity">${UI.activity}<span>Actividad</span></button>
+      <button type="button" data-act="edit">${UI.edit}<span>Editar</span></button>
+    </div>
+  </div>`;
 }
 
 function renderSections() {
@@ -404,7 +444,20 @@ function renderSections() {
         </div>` : ''}
         <div class="grid">${items.map(tileHtml).join('') || '<div class="addr" style="padding:6px 4px;color:var(--faint)">Carpeta vacía. Mueve conexiones aquí desde Editar.</div>'}</div>
       </section>`).join('');
-    $$('.tile', el).forEach((t) => (t.onclick = () => tileMenu(t.dataset.id)));
+    $$('.tile', el).forEach((t) => {
+      const id = t.dataset.id;
+      t.onclick = () => (location.hash = '#/activity/' + id);
+      $$('[data-act]', t).forEach((btn) => {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          const a = btn.dataset.act;
+          if (a === 'screen') location.href = '/vnc.html?id=' + id;
+          else if (a === 'files') location.hash = '#/files/' + id;
+          else if (a === 'activity') location.hash = '#/activity/' + id;
+          else if (a === 'edit') openEditor(conn(id));
+        };
+      });
+    });
     $$('[data-toggle]', el).forEach((b) => (b.onclick = async () => {
       const f = S.folders.find((x) => x.id === b.dataset.toggle);
       f.collapsed = !f.collapsed;
@@ -508,6 +561,7 @@ function openEditor(c = null, preset = {}) {
 
       <label class="field"><span>Usuario</span><input class="input" name="username" value="${esc(v.username || '')}" placeholder="nombre corto de la cuenta" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
       ${secret('password', 'Contraseña', c?.hasPassword)}
+      <small style="display:block;color:var(--faint);font-size:12px;margin:-8px 2px 12px">Opcional si el equipo no tiene contraseña o usaste preparar-nexo.bat.</small>
       <details class="field"><summary style="cursor:pointer;color:var(--muted);font-size:14px">Usar clave SSH privada ${c?.hasPrivateKey ? '(guardada)' : ''}</summary>
         <div style="margin-top:10px">
           <textarea class="input" name="privateKey" placeholder="${c?.hasPrivateKey ? 'Clave guardada · pega otra para reemplazarla' : '-----BEGIN OPENSSH PRIVATE KEY-----'}"></textarea>
@@ -600,8 +654,9 @@ function openEditor(c = null, preset = {}) {
     try {
       await save();
       const r = await api('POST', `/connections/${savedId}/test`);
-      const via = r.route.kind === 'tailscale' ? 'Tailscale' : 'red local';
+      const via = r.localDirect ? 'acceso local directo (sin necesidad de SSH ni contraseña)' : r.route.kind === 'tailscale' ? 'Tailscale' : 'red local';
       if (r.firstTrust) showFingerprint(savedId, r.hostKey, via, r.route.host);
+      else if (r.localDirect) toast(`Conectado por ${via}`);
       else toast(`Conectado por ${via} (${r.route.host}) en ${r.route.ms} ms`);
     } catch (err) {
       toast(err.message, true);

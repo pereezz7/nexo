@@ -1,8 +1,10 @@
 'use strict';
 // Monitorización por SSH: CPU, memoria, disco, carga, uptime y GPU (NVIDIA).
 // Funciona en Linux, macOS y Windows (OpenSSH + PowerShell).
+const { execFile } = require('child_process');
 const ssh = require('./ssh');
 const store = require('./store');
+const { isLocalConn } = require('./net');
 
 const UNIX_SCRIPT = String.raw`
 OS=$(uname -s 2>/dev/null)
@@ -57,7 +59,24 @@ if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
   "gpu $g"
 }
 `;
-const WIN_CMD = 'powershell -NoProfile -NonInteractive -EncodedCommand ' + Buffer.from(WIN_SCRIPT, 'utf16le').toString('base64');
+const WIN_ENCODED = Buffer.from(WIN_SCRIPT, 'utf16le').toString('base64');
+const WIN_CMD = 'powershell -NoProfile -NonInteractive -EncodedCommand ' + WIN_ENCODED;
+
+function sampleLocal() {
+  return new Promise((resolve, reject) => {
+    const isWin = process.platform === 'win32';
+    const cmd = isWin ? 'powershell.exe' : 'sh';
+    const args = isWin
+      ? ['-NoProfile', '-NonInteractive', '-EncodedCommand', WIN_ENCODED]
+      : ['-c', UNIX_SCRIPT];
+    execFile(cmd, args, { timeout: 15000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+      if (err) return reject(err);
+      const m = parse(stdout || '');
+      if (m.cpu === undefined) return reject(new Error('No se pudieron leer las métricas locales'));
+      resolve(m);
+    });
+  });
+}
 
 function parse(out) {
   const m = {};
@@ -114,9 +133,17 @@ async function sample(conn) {
   const p = (async () => {
     const t = Date.now();
     try {
-      const m = await runSample(conn);
+      let m;
+      let route;
+      if (isLocalConn(conn)) {
+        m = await sampleLocal();
+        route = 'local';
+      } else {
+        m = await runSample(conn);
+        route = (ssh.pool.get(conn.id) || {}).route?.kind || null;
+      }
       m.t = t;
-      m.route = (ssh.pool.get(conn.id) || {}).route?.kind || null;
+      m.route = route;
       latest.set(conn.id, m);
       const h = history.get(conn.id) || [];
       h.push({ t, cpu: m.cpu, mem: m.memPct, disk: m.diskPct, gpu: m.gpu ? m.gpu.util : undefined });
@@ -136,6 +163,16 @@ async function sample(conn) {
   return p;
 }
 
+function sampleAll() {
+  for (const c of store.db.connections) {
+    if (c.monitor === false) continue;
+    const conn = store.getConn(c.id);
+    if (!conn) continue;
+    if (!isLocalConn(conn) && !conn.username) continue;
+    sample(conn).catch(() => {});
+  }
+}
+
 function snapshot(cid) {
   return { latest: latest.get(cid) || null, history: history.get(cid) || [], osKind: osKind.get(cid) || null };
 }
@@ -149,12 +186,7 @@ let lastActivity = 0;
 function markActivity() { lastActivity = Date.now(); }
 setInterval(() => {
   if (Date.now() - lastActivity > 3 * 60000) return;
-  for (const c of store.db.connections) {
-    if (c.monitor === false) continue;
-    const conn = store.getConn(c.id);
-    if (!conn.username || (!conn.password && !conn.privateKey)) continue;
-    sample(conn).catch(() => {});
-  }
-}, 20000).unref();
+  sampleAll();
+}, 6000).unref();
 
-module.exports = { sample, snapshot, forget, markActivity, osKind };
+module.exports = { sample, sampleAll, snapshot, forget, markActivity, osKind };

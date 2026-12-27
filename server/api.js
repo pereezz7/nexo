@@ -11,7 +11,7 @@ const tailscale = require('./tailscale');
 const tunnel = require('./tunnel');
 const auth = require('./auth');
 const vnc = require('./vnc');
-const { connectionStatus, discover } = require('./net');
+const { connectionStatus, discover, isLocalConn } = require('./net');
 
 const router = express.Router();
 const a = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => {
@@ -81,9 +81,20 @@ router.post('/connections/:id/forget-hostkey', (req, res) => {
 router.post('/connections/:id/test', a(async (req, res) => {
   const conn = need(req);
   ssh.drop(conn.id);
-  const r = await ssh.connect(conn);
-  r.client.end();
-  res.json({ ok: true, route: r.route, hostKey: r.hostKey, firstTrust: r.firstTrust });
+  try {
+    const r = await ssh.connect(conn);
+    r.client.end();
+    res.json({ ok: true, route: r.route, hostKey: r.hostKey, firstTrust: r.firstTrust });
+  } catch (err) {
+    if (isLocalConn(conn)) {
+      return res.json({
+        ok: true,
+        localDirect: true,
+        route: { kind: 'local', host: conn.localAddress || '127.0.0.1', ms: 0 },
+      });
+    }
+    throw err;
+  }
 }));
 
 // Credenciales VNC para el cliente noVNC (la autenticación RFB ocurre en el navegador).
@@ -116,8 +127,16 @@ router.get('/status', a(async (req, res) => {
 // ---------- Monitorización ----------
 router.get('/metrics', (req, res) => {
   metrics.markActivity();
+  const force = !!req.query.fresh;
   const out = {};
-  for (const c of store.db.connections) out[c.id] = metrics.snapshot(c.id);
+  for (const c of store.db.connections) {
+    const snap = metrics.snapshot(c.id);
+    if (c.monitor !== false && (force || !snap.latest)) {
+      const conn = store.getConn(c.id);
+      if (conn && (isLocalConn(conn) || conn.username)) metrics.sample(conn).catch(() => {});
+    }
+    out[c.id] = snap;
+  }
   res.json(out);
 });
 
@@ -156,6 +175,7 @@ router.get('/self', (req, res) => {
 });
 
 router.get('/setup/windows.bat', (req, res) => {
+  const pubKey = store.nexoKeyPair().publicKeyOpenSsh;
   const bat = [
     '@echo off',
     'title Preparar equipo para Nexo',
@@ -177,9 +197,18 @@ router.get('/setup/windows.bat', (req, res) => {
       "Start-Service sshd; " +
       "if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null }; " +
       "Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Out-Null; " +
-      "$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -notlike '100.*' } | Select-Object -First 1 -ExpandProperty IPAddress); " +
+      `$k = '${pubKey}'; ` +
+      "$uDir = Join-Path $env:USERPROFILE '.ssh'; New-Item -ItemType Directory -Force -Path $uDir | Out-Null; " +
+      "$uFile = Join-Path $uDir 'authorized_keys'; " +
+      "if (-not ((Test-Path $uFile) -and (Select-String -Path $uFile -SimpleMatch $k -Quiet))) { Add-Content -Path $uFile -Value $k -Encoding ascii }; " +
+      "$aFile = 'C:\\ProgramData\\ssh\\administrators_authorized_keys'; " +
+      "New-Item -ItemType Directory -Force -Path 'C:\\ProgramData\\ssh' | Out-Null; " +
+      "if (-not ((Test-Path $aFile) -and (Select-String -Path $aFile -SimpleMatch $k -Quiet))) { Add-Content -Path $aFile -Value $k -Encoding ascii }; " +
+      "icacls.exe $aFile /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null; " +
+      "$ips = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -notlike '100.*' } | Select-Object -ExpandProperty IPAddress); " +
+      "$ip = ($ips | Where-Object { $_ -like '192.168.*' } | Select-Object -First 1); if (-not $ip) { $ip = ($ips | Where-Object { $_ -like '10.*' } | Select-Object -First 1) }; if (-not $ip) { $ip = ($ips | Select-Object -First 1) }; " +
       "Write-Host ''; " +
-      "Write-Host 'Listo! Datos para anadir este equipo en Nexo:' -ForegroundColor Green; " +
+      "Write-Host 'Listo! Clave de Nexo autorizada (funciona incluso sin contrasena).' -ForegroundColor Green; " +
       "Write-Host ('  Nombre:   ' + $env:COMPUTERNAME); " +
       "Write-Host ('  Usuario:  ' + $env:USERNAME); " +
       "Write-Host ('  IP local: ' + $ip); " +

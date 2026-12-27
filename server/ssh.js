@@ -15,8 +15,8 @@ function fingerprint(keyBuf) {
 
 async function connect(conn) {
   if (!conn.username) throw Object.assign(new Error('Falta el nombre de usuario'), { status: 400 });
-  if (!conn.password && !conn.privateKey) throw Object.assign(new Error('Guarda una contraseña o una clave SSH para esta conexión'), { status: 400, code: 'NO_CREDENTIALS' });
   const route = await resolveRoute(conn, conn.sshPort || 22);
+  const useAutoKey = !conn.privateKey && !conn.password;
   return new Promise((resolve, reject) => {
     const client = new Client();
     let hostErr = null;
@@ -28,7 +28,7 @@ async function connect(conn) {
       readyTimeout: 15000,
       keepaliveInterval: 15000,
       keepaliveCountMax: 4,
-      tryKeyboard: !!conn.password,
+      tryKeyboard: !!conn.password || (useAutoKey && conn.allowEmptyPassword !== false),
       hostVerifier: (key) => {
         const fp = fingerprint(key);
         if (!conn.hostKey) {
@@ -48,6 +48,10 @@ async function connect(conn) {
     if (conn.privateKey) {
       opts.privateKey = conn.privateKey;
       if (conn.passphrase) opts.passphrase = conn.passphrase;
+    } else if (!conn.password) {
+      // Sin contraseña ni clave personalizada: probar clave automática de Nexo y contraseña vacía
+      opts.privateKey = store.nexoKeyPair().privateKeyPem;
+      if (conn.allowEmptyPassword !== false) opts.password = '';
     }
     if (conn.password) opts.password = conn.password;
 
@@ -58,7 +62,10 @@ async function connect(conn) {
     client.once('error', (e) => {
       let err = hostErr || e;
       if (!hostErr && /authentication/i.test(e.message)) {
-        err = Object.assign(new Error('Inicio de sesión rechazado: revisa usuario, contraseña o clave'), { status: 401, code: 'AUTH_FAILED' });
+        const hint = useAutoKey
+          ? 'Este PC no tiene contraseña o no autorizó la clave de Nexo. Ejecuta preparar-nexo.bat en ese equipo o añade su contraseña.'
+          : 'Inicio de sesión rechazado: revisa usuario, contraseña o clave';
+        err = Object.assign(new Error(hint), { status: 401, code: 'AUTH_FAILED' });
       }
       reject(err);
     });

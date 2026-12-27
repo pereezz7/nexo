@@ -131,6 +131,7 @@ function upsertConn(data, cid) {
   if (has('vncPort') || !c.vncPort) c.vncPort = int(data.vncPort, 5900, 1, 65535);
   if (has('vncTunnel') || c.vncTunnel === undefined) c.vncTunnel = data.vncTunnel !== false;
   if (has('monitor') || c.monitor === undefined) c.monitor = data.monitor !== false;
+  if (has('allowEmptyPassword') || c.allowEmptyPassword === undefined) c.allowEmptyPassword = data.allowEmptyPassword !== false;
   if (has('routePreference') || !c.routePreference) {
     c.routePreference = ROUTES.includes(data.routePreference) ? data.routePreference : 'auto';
   }
@@ -253,10 +254,43 @@ function importProfile(p) {
   return added;
 }
 
+const NEXO_KEY_PRIV = path.join(DATA_DIR, 'nexo_id_ed25519.pem');
+const NEXO_KEY_PUB = path.join(DATA_DIR, 'nexo_id_ed25519.pub');
+let cachedKeyPair = null;
+
+function sshString(buf) {
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf, 'utf8');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(b.length, 0);
+  return Buffer.concat([len, b]);
+}
+
+function nexoKeyPair() {
+  if (cachedKeyPair) return cachedKeyPair;
+  if (fs.existsSync(NEXO_KEY_PRIV) && fs.existsSync(NEXO_KEY_PUB)) {
+    cachedKeyPair = {
+      privateKeyPem: fs.readFileSync(NEXO_KEY_PRIV, 'utf8'),
+      publicKeyOpenSsh: fs.readFileSync(NEXO_KEY_PUB, 'utf8').trim(),
+    };
+    return cachedKeyPair;
+  }
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'der' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const raw32 = publicKey.subarray(publicKey.length - 32);
+  const wire = Buffer.concat([sshString('ssh-ed25519'), sshString(raw32)]);
+  const publicKeyOpenSsh = `ssh-ed25519 ${wire.toString('base64')} nexo`;
+  fs.writeFileSync(NEXO_KEY_PRIV, privateKey, { mode: 0o600 });
+  fs.writeFileSync(NEXO_KEY_PUB, publicKeyOpenSsh + '\n', { mode: 0o644 });
+  cachedKeyPair = { privateKeyPem: privateKey, publicKeyOpenSsh };
+  return cachedKeyPair;
+}
+
 module.exports = {
   DATA_DIR, db, config, saveConfig, enc, dec,
   publicConn, getConn, upsertConn, deleteConn, setHostKey,
   upsertFolder, deleteFolder, reorder,
   publicSettings, updateSettings, tailscaleApiKey, cloudflareToken,
-  exportProfile, importProfile,
+  exportProfile, importProfile, nexoKeyPair,
 };

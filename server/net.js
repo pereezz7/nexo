@@ -47,6 +47,24 @@ async function resolveRoute(conn, port, timeout = 2500) {
   throw Object.assign(new Error(`No se puede alcanzar ${tried}`), { status: 504, code: 'UNREACHABLE' });
 }
 
+function isLocalHost(host) {
+  const h = String(host || '').trim().toLowerCase();
+  if (!h) return false;
+  if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
+  const ownName = os.hostname().toLowerCase();
+  if (h === ownName || h === ownName + '.local') return true;
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list || []) {
+      if (ni.family === 'IPv4' && !ni.internal && ni.address.toLowerCase() === h) return true;
+    }
+  }
+  return false;
+}
+
+function isLocalConn(conn) {
+  return !!(conn && (isLocalHost(conn.localAddress) || isLocalHost(conn.tailscaleAddress)));
+}
+
 // Estado de servicios de una conexión en ambas rutas.
 async function connectionStatus(conn) {
   const out = { local: null, tailscale: null, route: null };
@@ -64,6 +82,10 @@ async function connectionStatus(conn) {
   for (const c of candidates(conn)) {
     const s = out[c.kind];
     if (s && (s.ssh || s.vnc)) { out.route = c.kind; break; }
+  }
+  if (!out.route && isLocalConn(conn)) {
+    out.local = { ssh: !!(out.local && out.local.ssh), vnc: !!(out.local && out.local.vnc), local: true, ms: 0 };
+    out.route = 'local';
   }
   out.online = !!out.route;
   return out;
@@ -128,4 +150,4 @@ async function discover() {
   return found;
 }
 
-module.exports = { probe, candidates, resolveRoute, connectionStatus, discover };
+module.exports = { probe, candidates, resolveRoute, connectionStatus, discover, isLocalHost, isLocalConn };
